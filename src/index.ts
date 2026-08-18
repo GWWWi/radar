@@ -332,7 +332,13 @@ class RadarScreen {
             pane: consts.customPanes.filled.name,
         });
 
-        // 绑定数据（先绑定数据，确保 gridOptions 有效）
+        // 先 addLayer，再 setDataSource：
+        // 关键发现 —— 直接 addLayer 会触发 onAdd → _reset → _redraw（不画）。
+        // 然后 setDataSource 绑定 gridOptions，再次 _redraw 时正确渲染。
+        // 这样避免 setTimeout 延迟导致的"刚显示一会消失"。
+        this.map.addLayer(this.radarLayer);
+
+        // 绑定数据
         try {
             if (source === 'mosaic') {
                 if (!mosaicMeta || !mosaicRawBuf) throw new Error('mosaic 数据未加载');
@@ -346,18 +352,6 @@ class RadarScreen {
         }
 
         this.applyStyle();
-        this.map.invalidateSize();
-
-        // 关键：addLayer 必须在 map 完成 layout 后执行，否则 LPixelLayer 内部
-        // _reset → _redraw → drawFill 时 LatLng 计算会产生 NaN，触发
-        // "Uncaught (in promise) Error: Invalid LatLng object: (NaN, NaN)"
-        // setTimeout(0) 把 addLayer 推到下一个事件循环，确保 map 已 layout
-        setTimeout(() => {
-            if (!this.radarLayer) return;
-            this.map.addLayer(this.radarLayer);
-            // 再次 invalidateSize 触发重绘（此时 map 已有正确尺寸）
-            this.map.invalidateSize();
-        }, 0);
 
         // 同步叠加层显隐
         this.applyOverlays();
@@ -534,6 +528,14 @@ class RadarScreen {
 
 let screens: RadarScreen[] = [];
 
+/** 每个屏的独立配置：数据源/色标/高度层 */
+interface PerScreenConfig {
+    dataSource: DataSource;
+    colorKey: string;
+    layer: number;
+}
+let screenConfigs: PerScreenConfig[] = [];
+
 function screenHTML(idx: number, total: number): string {
     const id = `screen-${idx}`;
     const labels4 = ['左上', '右上', '左下', '右下'];
@@ -573,12 +575,37 @@ function buildScreens(): void {
     }
     mapContainer.innerHTML = htmls.join('');
 
+    // 初始化每屏独立配置（如果屏数变化则重建）
+    if (screenConfigs.length !== currentScreenCount) {
+        screenConfigs = [];
+        for (let i = 0; i < currentScreenCount; i++) {
+            // 第一个屏跟随主控，其他屏用默认值
+            if (i === 0) {
+                screenConfigs.push({
+                    dataSource: currentDataSource,
+                    colorKey: currentColorKey,
+                    layer: mosaicCurrentLayer,
+                });
+            } else {
+                screenConfigs.push({
+                    dataSource: i % 2 === 0 ? 'mosaic' : 'simulated',
+                    colorKey: SCREEN_COLORS[i % SCREEN_COLORS.length],
+                    layer: SCREEN_LAYERS[i % SCREEN_LAYERS.length],
+                });
+            }
+        }
+    } else {
+        // 屏数未变，但数据源可能改了，更新第 1 屏
+        screenConfigs[0] = {
+            dataSource: currentDataSource,
+            colorKey: currentColorKey,
+            layer: mosaicCurrentLayer,
+        };
+    }
+
     // 创建 RadarScreen 实例
-    const mainColor = currentColorKey;
-    const mainLayer = mosaicCurrentLayer;
     for (let i = 0; i < currentScreenCount; i++) {
-        const colorKey = (i === 0) ? mainColor : SCREEN_COLORS[i % SCREEN_COLORS.length];
-        const layer = (i === 0) ? mainLayer : SCREEN_LAYERS[i % SCREEN_LAYERS.length];
+        const cfg = screenConfigs[i];
         const idx = i + 1;
         const label = (() => {
             const el = document.querySelector(`#screen-${idx} .screen-label`)!;
@@ -587,14 +614,23 @@ function buildScreens(): void {
         const s = new RadarScreen({
             containerId: `screen-${idx}`,
             label,
-            initialColorKey: colorKey,
-            initialLayer: layer,
-            initialDataSource: currentDataSource,
+            initialColorKey: cfg.colorKey,
+            initialLayer: cfg.layer,
+            initialDataSource: cfg.dataSource,
         });
-        s.map.invalidateSize();
-        s.setDataSource(currentDataSource, layer);
+        s.setDataSource(cfg.dataSource, cfg.layer);
         screens.push(s);
     }
+
+    // 关键：所有屏创建后强制 invalidateSize，确保 leaflet-container 填满 .screen
+    // 解决双屏布局时左屏和右屏之间大空白的问题
+    requestAnimationFrame(() => {
+        for (const s of screens) {
+            s.map.invalidateSize();
+        }
+        // 渲染多屏独立配置 UI
+        renderScreenConfigUI();
+    });
 
     // 注：多屏模式下不强制视图同步，让用户独立查看不同区域
     // （之前用 setupMapSync 同步，但 move 事件互相干扰导致双屏 wrap-around 显示整个地球）
@@ -677,7 +713,13 @@ document.querySelectorAll<HTMLInputElement>('input[name="data-source"]').forEach
             }
         }
         if (screens.length > 0) {
-            for (const s of screens) s.setDataSource(currentDataSource, mosaicCurrentLayer);
+            // 数据源切换只影响主屏（第 1 屏），其他屏各自独立
+            if (screenConfigs[0]) {
+                screenConfigs[0].dataSource = currentDataSource;
+                screenConfigs[0].layer = mosaicCurrentLayer;
+            }
+            if (screens[0]) screens[0].setDataSource(currentDataSource, mosaicCurrentLayer);
+            renderScreenConfigUI();
         }
         updateUIVisibility();
     });
@@ -750,6 +792,48 @@ function updateUIVisibility(): void {
     document.querySelectorAll('.multi-only').forEach(el => {
         (el as HTMLElement).style.display = isMulti ? 'none' : '';
     });
+    // 多屏配置区域：屏数 > 1 时显示
+    const cfgSection = document.getElementById('screens-config-section');
+    if (cfgSection) {
+        cfgSection.style.display = isMulti ? '' : 'none';
+    }
+}
+
+/** 渲染多屏独立配置 UI（屏数据源切换） */
+function renderScreenConfigUI(): void {
+    const container = document.getElementById('screens-config-list');
+    if (!container) return;
+    container.innerHTML = '';
+    for (let i = 0; i < screenConfigs.length; i++) {
+        const cfg = screenConfigs[i];
+        const row = document.createElement('div');
+        row.className = 'screen-config-row';
+        const labels = ['主屏', '屏2', '屏3', '屏4', '屏5', '屏6'];
+        const name = labels[i] || `屏${i + 1}`;
+        const dataSourceOptions = [
+            `<option value="mosaic" ${cfg.dataSource === 'mosaic' ? 'selected' : ''}>真实拼图</option>`,
+            `<option value="simulated" ${cfg.dataSource === 'simulated' ? 'selected' : ''}>模拟PPI</option>`,
+        ].join('');
+        row.innerHTML = `
+            <span class="name">${name}</span>
+            <select data-screen-idx="${i}" class="screen-data-source-select">${dataSourceOptions}</select>
+        `;
+        container.appendChild(row);
+    }
+    // 绑定事件
+    container.querySelectorAll<HTMLSelectElement>('.screen-data-source-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+            const idx = parseInt(sel.dataset.screenIdx!, 10);
+            const newSource = sel.value as DataSource;
+            if (screenConfigs[idx]) {
+                screenConfigs[idx].dataSource = newSource;
+            }
+            const screen = screens[idx];
+            if (screen) {
+                screen.setDataSource(newSource, screen.layerIdx);
+            }
+        });
+    });
 }
 
 /* ============================================================
@@ -818,6 +902,7 @@ async function bootstrap(): Promise<void> {
     }
 
     buildScreens();
+    renderScreenConfigUI();   // 多屏独立配置 UI
     updateUIVisibility();
 }
 
