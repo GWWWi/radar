@@ -229,11 +229,12 @@ class RadarScreen {
         if (opts.initialLayer !== undefined) this.layerIdx = opts.initialLayer;
 
         // 创建地图（等经纬投影 EPSG:4326）
+        // EPSG:4326 的 zoom 与 3857 不同：zoom 0 是全球（360°），zoom 6 约覆盖中国范围
         this.map = new LMap(opts.containerId, {
             crs: L.CRS.EPSG4326,
             fadeAnimation: false,
             zoomControl: false,
-        }).setView([29.0, 107.0], 4);  // 4326 下 zoom 4 ≈ 3857 下 zoom 5
+        }).setView([29.0, 107.0], 6);
 
         // 缩放控件放左下角
         L.control.zoom({ position: 'bottomleft' }).addTo(this.map);
