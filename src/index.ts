@@ -229,10 +229,14 @@ class RadarScreen {
         if (opts.initialLayer !== undefined) this.layerIdx = opts.initialLayer;
 
         // 创建地图（等经纬投影 EPSG:4326）
-        // EPSG:4326 的 zoom 与 3857 不同：zoom 0 是全球（360°），zoom 7 约覆盖中国中部
-        // 重要：禁用 worldCopyJump 和 wrap，避免双屏模式下被 wrap-around 切成左右两半
+        // 重要：Leaflet 内置 L.CRS.EPSG4326 默认 wrapLng=[180,180]，会触发 wrap-around。
+        // 需要自定义 CRS 禁用 wrap（wrapLng=null, wrapLat=null）
+        const crsNoWrap = L.extend({}, L.CRS.EPSG4326, {
+            wrapLng: null,
+            wrapLat: null,
+        });
         this.map = new LMap(opts.containerId, {
-            crs: L.CRS.EPSG4326,
+            crs: crsNoWrap,
             fadeAnimation: false,
             zoomControl: false,
             worldCopyJump: false,
@@ -604,29 +608,27 @@ function buildScreens(): void {
     }
 
     // 创建 RadarScreen 实例
-    for (let i = 0; i < currentScreenCount; i++) {
-        const cfg = screenConfigs[i];
-        const idx = i + 1;
-        const label = (() => {
-            const el = document.querySelector(`#screen-${idx} .screen-label`)!;
-            return el.textContent || `屏${idx}`;
-        })();
-        const s = new RadarScreen({
-            containerId: `screen-${idx}`,
-            label,
-            initialColorKey: cfg.colorKey,
-            initialLayer: cfg.layer,
-            initialDataSource: cfg.dataSource,
-        });
-        s.setDataSource(cfg.dataSource, cfg.layer);
-        screens.push(s);
-    }
-
-    // 关键：所有屏创建后强制 invalidateSize，确保 leaflet-container 填满 .screen
-    // 解决双屏布局时左屏和右屏之间大空白的问题
+    // 关键：innerHTML 后浏览器还没 layout，立即创建 LMap 时容器尺寸为 0，
+    // 导致 leaflet-container 为 0 尺寸，tileLayer 加载了但不显示（右屏空白）。
+    // 用 requestAnimationFrame 延迟到 layout 完成后再创建 LMap。
     requestAnimationFrame(() => {
-        for (const s of screens) {
+        for (let i = 0; i < currentScreenCount; i++) {
+            const cfg = screenConfigs[i];
+            const idx = i + 1;
+            const label = (() => {
+                const el = document.querySelector(`#screen-${idx} .screen-label`)!;
+                return el.textContent || `屏${idx}`;
+            })();
+            const s = new RadarScreen({
+                containerId: `screen-${idx}`,
+                label,
+                initialColorKey: cfg.colorKey,
+                initialLayer: cfg.layer,
+                initialDataSource: cfg.dataSource,
+            });
             s.map.invalidateSize();
+            s.setDataSource(cfg.dataSource, cfg.layer);
+            screens.push(s);
         }
         // 渲染多屏独立配置 UI
         renderScreenConfigUI();
@@ -789,8 +791,9 @@ function updateUIVisibility(): void {
     document.querySelectorAll('.mosaic-only').forEach(el => {
         (el as HTMLElement).style.display = isMosaic ? '' : 'none';
     });
+    // multi-only: 多屏时显示（之前逻辑写反了）
     document.querySelectorAll('.multi-only').forEach(el => {
-        (el as HTMLElement).style.display = isMulti ? 'none' : '';
+        (el as HTMLElement).style.display = isMulti ? '' : 'none';
     });
     // 多屏配置区域：屏数 > 1 时显示
     const cfgSection = document.getElementById('screens-config-section');
