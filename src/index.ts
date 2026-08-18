@@ -229,12 +229,17 @@ class RadarScreen {
         if (opts.initialLayer !== undefined) this.layerIdx = opts.initialLayer;
 
         // 创建地图（等经纬投影 EPSG:4326）
-        // EPSG:4326 的 zoom 与 3857 不同：zoom 0 是全球（360°），zoom 6 约覆盖中国范围
+        // EPSG:4326 的 zoom 与 3857 不同：zoom 0 是全球（360°），zoom 7 约覆盖中国中部
+        // 重要：禁用 worldCopyJump 和 wrap，避免双屏模式下被 wrap-around 切成左右两半
         this.map = new LMap(opts.containerId, {
             crs: L.CRS.EPSG4326,
             fadeAnimation: false,
             zoomControl: false,
-        }).setView([29.0, 107.0], 6);
+            worldCopyJump: false,
+            wrap: false,
+            minZoom: 1,
+            maxZoom: 18,
+        }).setView([29.0, 107.0], 7);  // zoom 7 视野约 11.25°×5.625°，覆盖中国中部
 
         // 缩放控件放左下角
         L.control.zoom({ position: 'bottomleft' }).addTo(this.map);
@@ -591,10 +596,8 @@ function buildScreens(): void {
         screens.push(s);
     }
 
-    // 视图同步：所有屏联动（第一屏为主，其他跟随）
-    for (let i = 1; i < screens.length; i++) {
-        setupMapSync(screens[0].map, screens[i].map);
-    }
+    // 注：多屏模式下不强制视图同步，让用户独立查看不同区域
+    // （之前用 setupMapSync 同步，但 move 事件互相干扰导致双屏 wrap-around 显示整个地球）
 
     // 2 屏时启用可拖动分隔条
     if (currentScreenCount === 2) {
