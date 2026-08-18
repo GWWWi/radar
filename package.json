@@ -1,0 +1,38 @@
+{
+  "name": "radar-quickearth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "二维雷达显示 Demo（基于 QuickEarth 免费版 + 天地图）",
+  "dependencies": {
+    "@turf/turf": "^6.3.0",
+    "jszip": "^3.6.0",
+    "leaflet": "^1.7.1",
+    "twgl.js": "^4.19.1"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.7",
+    "@types/leaflet": "^1.5.23",
+    "clean-webpack-plugin": "^3.0.0",
+    "css-loader": "^5.0.2",
+    "html-webpack-plugin": "^5.0.0-alpha.7",
+    "ncp": "^2.0.0",
+    "npm-run-all": "^4.1.5",
+    "serve": "^11.3.2",
+    "source-map-loader": "^2.0.0",
+    "style-loader": "^2.0.0",
+    "terser": "^5.6.0",
+    "ts-loader": "^8.0.17",
+    "webpack": "^5.4.0",
+    "webpack-cli": "^4.1.0",
+    "webpack-dev-server": "^3.11.0",
+    "webpack-merge": "^5.7.3",
+    "typescript": "^4.1.5"
+  },
+  "scripts": {
+    "build": "webpack --mode production --config webpack.config.prod.js && npm run copy",
+    "watch": "webpack -w",
+    "start": "npm run copy && webpack serve --mode development",
+    "postinstall": "npm run copy",
+    "copy": "node scripts/copy.platform.assets.js"
+  }
+}

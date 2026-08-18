@@ -1,0 +1,1 @@
+如果项目仅使用二维地图，可以删除quickearth.js，然后将quickearth.2d.js改为quickearth.js，这样就无需在index.html中引入cesium相关库。

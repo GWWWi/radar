@@ -1,0 +1,9 @@
+{
+  "images": {},
+  "stopRules": {
+    "color-radar":   "demos/styles/radar.color.rules.json",
+    "color-radar-1": "demos/styles/radar_1.color.rules.json"
+  },
+  "featureStyles": {},
+  "jsonFiles": {}
+}

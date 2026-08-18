@@ -1,0 +1,15 @@
+/**!
+ * Spectra.js
+ *
+ * Wrapping a value with Spectra() returns a Spectra object.
+ *
+ * The object's color value is as follows:
+ * {
+ *   r: 0 to 255 [int], // Red
+ *   g: 0 to 255 [int], // Green
+ *   b: 0 to 255 [int], // Blue
+ *   a: 0 to 1 [float] // Alpha
+ * }
+ */
+
+//!
